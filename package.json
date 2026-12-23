@@ -2,7 +2,7 @@
     "name": "trans-prompt-v2",
     "displayName": "Trans Prompt v2",
     "description": "Read English Markdown — skills, prompts, agent docs — rendered like a preview, with translation.",
-    "version": "2.1.0",
+    "version": "2.1.1",
     "publisher": "juncha9",
     "license": "MIT",
     "repository": {
