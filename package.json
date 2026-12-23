@@ -1,9 +1,9 @@
 {
-    "name": "trans-prompt",
-    "displayName": "Trans Prompt",
+    "name": "trans-prompt-v2",
+    "displayName": "Trans Prompt v2",
     "description": "Read English Markdown — skills, prompts, agent docs — rendered like a preview, with translation.",
     "version": "2.1.0",
-    "publisher": "alkemic-studio",
+    "publisher": "juncha9",
     "license": "MIT",
     "repository": {
         "type": "git",

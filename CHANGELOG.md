@@ -1,5 +1,11 @@
 # Changelog
 
+## [2.1.1] - 2026-12-23
+
+### Changed
+- Moved to the `juncha9` publisher under a new extension ID, `juncha9.trans-prompt-v2`. The previous extension, `alkemic-studio.trans-prompt`, no longer receives updates, so install this one and uninstall the old one.
+- The license names juncha9 as the sole copyright holder. The MIT terms are unchanged.
+
 ## [2.1.0] - 2026-08-09
 
 ### Added

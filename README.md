@@ -1,8 +1,8 @@
 # 🍊 Trans Prompt
 
-[![VS Marketplace Version](https://img.shields.io/visual-studio-marketplace/v/alkemic-studio.trans-prompt?color=007ACC&logo=visual-studio-code&label=marketplace)](https://marketplace.visualstudio.com/items?itemName=alkemic-studio.trans-prompt)
-[![VS Marketplace Installs](https://img.shields.io/visual-studio-marketplace/i/alkemic-studio.trans-prompt?color=informational&logo=visual-studio-code)](https://marketplace.visualstudio.com/items?itemName=alkemic-studio.trans-prompt)
-[![VS Marketplace Rating](https://img.shields.io/visual-studio-marketplace/r/alkemic-studio.trans-prompt?color=orange&logo=visual-studio-code)](https://marketplace.visualstudio.com/items?itemName=alkemic-studio.trans-prompt&ssr=false#review-details)
+[![VS Marketplace Version](https://img.shields.io/visual-studio-marketplace/v/juncha9.trans-prompt-v2?color=007ACC&logo=visual-studio-code&label=marketplace)](https://marketplace.visualstudio.com/items?itemName=juncha9.trans-prompt-v2)
+[![VS Marketplace Installs](https://img.shields.io/visual-studio-marketplace/i/juncha9.trans-prompt-v2?color=informational&logo=visual-studio-code)](https://marketplace.visualstudio.com/items?itemName=juncha9.trans-prompt-v2)
+[![VS Marketplace Rating](https://img.shields.io/visual-studio-marketplace/r/juncha9.trans-prompt-v2?color=orange&logo=visual-studio-code)](https://marketplace.visualstudio.com/items?itemName=juncha9.trans-prompt-v2&ssr=false#review-details)
 [![GitHub stars](https://img.shields.io/github/stars/juncha9/trans-prompt?color=f5d90a&logo=github)](https://github.com/juncha9/trans-prompt/stargazers)
 [![last commit](https://img.shields.io/github/last-commit/juncha9/trans-prompt?color=blueviolet&logo=github)](https://github.com/juncha9/trans-prompt/commits/main)
 [![license](https://img.shields.io/github/license/juncha9/trans-prompt?color=green)](./LICENSE.md)
