@@ -75,7 +75,12 @@ export type ExtToWebview =
 	| { type: 'activeLine'; line: number }
 	/** 에디터 가시 영역의 최상단 라인 — 패널을 같은 위치로 따라가게 한다 */
 	| { type: 'viewport'; topLine: number }
-	| { type: 'notice'; text: string; action?: NoticeAction };
+	| { type: 'notice'; text: string; action?: NoticeAction }
+	/**
+	 * 현재 테마에서 읽어낸 문법 강조 색 (`--tp-hl-*` → 색).
+	 * VSCode는 tokenColors를 웹뷰에 주입하지 않아 확장이 테마 파일을 읽어 건네준다.
+	 */
+	| { type: 'themeColors'; colors: Record<string, string> };
 
 export type WebviewToExt =
 	| { type: 'ready' }

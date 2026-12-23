@@ -2,7 +2,7 @@
     "name": "trans-prompt",
     "displayName": "Trans Prompt",
     "description": "Read English Markdown — skills, prompts, agent docs — rendered like a preview, with translation.",
-    "version": "2.0.0",
+    "version": "2.1.0",
     "publisher": "alkemic-studio",
     "license": "MIT",
     "repository": {
@@ -12,13 +12,12 @@
     "icon": "icon.png",
     "scripts": {
         "build": "node esbuild.mjs",
-        "build:prod": "node esbuild.mjs --production",
         "watch": "node esbuild.mjs --watch",
         "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.webview.json",
-        "test": "node esbuild.mjs --tests && node --test dist/tests/markdown.test.cjs",
+        "test": "node esbuild.mjs --tests && node --test dist/tests/markdown.test.cjs dist/tests/theme.test.cjs",
         "package": "npx @vscode/vsce package",
         "publish": "npx @vscode/vsce publish",
-        "vscode:prepublish": "npm run typecheck && npm run build:prod"
+        "vscode:prepublish": "npm run typecheck && npm run build"
     },
     "engines": {
         "vscode": "^1.109.0"
@@ -102,6 +101,11 @@
                     "default": "",
                     "description": "Google Cloud Translation API key",
                     "markdownDescription": "Google Cloud Translation API key. Get your API key from [Google Cloud Console](https://console.cloud.google.com/apis/credentials)."
+                },
+                "trans-prompt.load_remote_images": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Load images hosted over https in the reader panel. Off by default: opening a document would otherwise send a request to whatever server the image points at. Images embedded as data: URIs always render, since they need no network."
                 }
             }
         },
@@ -109,20 +113,38 @@
             "editor/title": [
                 {
                     "command": "trans-prompt.enable",
-                    "when": "resourceExtname == .md && !trans-prompt.enabled",
+                    "when": "(resourceLangId == markdown || resourceExtname == .md || resourceExtname == .markdown || resourceExtname == .mdx) && !trans-prompt.enabled",
                     "group": "navigation"
                 },
                 {
                     "command": "trans-prompt.disable",
-                    "when": "resourceExtname == .md && trans-prompt.enabled",
+                    "when": "(resourceLangId == markdown || resourceExtname == .md || resourceExtname == .markdown || resourceExtname == .mdx) && trans-prompt.enabled",
                     "group": "navigation"
                 }
             ],
             "editor/context": [
                 {
                     "command": "trans-prompt.reloadLine",
-                    "when": "resourceExtname == .md",
+                    "when": "resourceLangId == markdown || resourceExtname == .md || resourceExtname == .markdown || resourceExtname == .mdx",
                     "group": "trans-prompt"
+                }
+            ],
+            "commandPalette": [
+                {
+                    "command": "trans-prompt.enable",
+                    "when": "resourceLangId == markdown || resourceExtname == .md || resourceExtname == .markdown || resourceExtname == .mdx"
+                },
+                {
+                    "command": "trans-prompt.disable",
+                    "when": "resourceLangId == markdown || resourceExtname == .md || resourceExtname == .markdown || resourceExtname == .mdx"
+                },
+                {
+                    "command": "trans-prompt.translate",
+                    "when": "resourceLangId == markdown || resourceExtname == .md || resourceExtname == .markdown || resourceExtname == .mdx"
+                },
+                {
+                    "command": "trans-prompt.reloadLine",
+                    "when": "resourceLangId == markdown || resourceExtname == .md || resourceExtname == .markdown || resourceExtname == .mdx"
                 }
             ]
         }

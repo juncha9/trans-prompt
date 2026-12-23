@@ -39,9 +39,13 @@ npm run watch    # 파일 감시 + 증분 빌드
 ## 🧱 빌드
 
 ```bash
-npm run build        # 개발 빌드 (sourcemap, minify 없음)
-npm run build:prod   # 배포 빌드 (minify, sourcemap 없음)
+npm run build   # 배포 산출물 (minify, sourcemap 없음)
+npm run watch   # 개발 빌드 (sourcemap, minify 없음) — F5가 이걸 거친다
 ```
+
+빌드 종류는 이 둘뿐이다. 일회성 `build`는 언제 돌리든 배포와 같은 산출물을 내놓는다 —
+dev/prod 두 벌을 두면 어느 쪽이 마지막으로 `dist`를 채웠는지에 따라 패키징 결과가 달라진다.
+디버깅용 소스맵은 `watch`에서만 나오고, `.vscodeignore`의 `**/*.map`이 vsix 반입도 따로 막는다.
 
 빌드는 전부 [esbuild.mjs](./esbuild.mjs)가 담당한다. `tsc`는 산출물을 만들지 않는다(`noEmit`).
 
@@ -81,7 +85,7 @@ npm run package   # .vsix 생성 (npx @vscode/vsce package)
 npm run publish   # 마켓플레이스 배포 (npx @vscode/vsce publish)
 ```
 
-두 명령 모두 `vscode:prepublish`를 거치므로 `typecheck` → `build:prod`가 자동으로 먼저 돌아간다.
+두 명령 모두 `vscode:prepublish`를 거치므로 `typecheck` → `build`가 자동으로 먼저 돌아간다.
 
 배포 전 체크리스트:
 

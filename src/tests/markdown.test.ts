@@ -4,8 +4,9 @@ import { getParser, parseDocument, type SourceBlock } from '../markdown/parser';
 import { escapeHtml, restoreSegment } from '../markdown/protect';
 import { collectTranslatableTexts, renderBlocks } from '../markdown/render';
 
-function parse(source: string): SourceBlock[] {
-	return parseDocument(getParser(), source);
+/** 기본은 원격 이미지 허용 — 이미지 렌더를 검증하는 케이스가 많고, 차단 경로는 따로 테스트한다 */
+function parse(source: string, targetLanguage?: string): SourceBlock[] {
+	return parseDocument(getParser(), source, { targetLanguage, loadRemoteImages: true });
 }
 
 /** 번역기가 아무것도 하지 않았다고 가정하고 그대로 되돌린다 */
@@ -93,6 +94,154 @@ describe('보호 대상', () => {
 	it('자연어가 거의 없는 줄은 API를 타지 않는다', () => {
 		const [block] = parse('- `--flag`: v1.2.3');
 		assert.equal(block.segments[0].translatable, false);
+	});
+});
+
+describe('이미 대상 언어인 줄', () => {
+	it('한국어 문단은 target이 ko면 번역하지 않는다', () => {
+		const [block] = parse('이 문서는 스킬의 동작 방식을 설명합니다.', 'ko');
+		assert.equal(block.segments[0].translatable, false);
+	});
+
+	it('영문 기술 용어가 섞여 있어도 한국어 문장이면 건너뛴다', () => {
+		const [block] = parse('Set `LOG_DIR` 환경변수를 지정하세요', 'ko');
+		assert.equal(block.segments[0].translatable, false);
+	});
+
+	it('한글 단어 하나가 낀 영어 문장은 그대로 번역한다', () => {
+		const [block] = parse('The --fast flag enables 빠른 모드', 'ko');
+		assert.equal(block.segments[0].translatable, true);
+	});
+
+	it('같은 한국어라도 target이 ja면 번역 대상이다', () => {
+		const [block] = parse('이 문서는 스킬의 동작 방식을 설명합니다.', 'ja');
+		assert.equal(block.segments[0].translatable, true);
+	});
+
+	it('zh-CN처럼 지역 서브태그가 붙어도 스크립트를 찾는다', () => {
+		const [block] = parse('这个文档说明技能的运行方式。', 'zh-CN');
+		assert.equal(block.segments[0].translatable, false);
+	});
+
+	it('라틴 문자 대상 언어는 판정이 꺼져 기존대로 번역한다', () => {
+		const [block] = parse('Cette phrase est deja en francais', 'fr');
+		assert.equal(block.segments[0].translatable, true);
+	});
+
+	it('한국어 헤딩과 표 셀도 같은 판정을 받는다', () => {
+		const heading = parse('## 사용 방법 안내', 'ko')[0];
+		assert.equal(heading.segments[0].translatable, false);
+
+		const table = parse([
+			'| 이름 | 설명 |',
+			'| --- | --- |',
+			'| 실행 | 문서를 다시 렌더링합니다 |',
+		].join('\n'), 'ko').find(block => block.kind === 'table');
+		assert.deepEqual(table?.segments.map(segment => segment.translatable), [false, false, false, false]);
+	});
+
+	it('한국어 front matter 값은 산문이어도 건너뛴다', () => {
+		const [frontMatter] = parse([
+			'---',
+			'description: 커밋 메시지를 작성할 때 적용하는 규칙 모음입니다',
+			'---',
+			'',
+			'# Title',
+		].join('\n'), 'ko');
+		assert.equal(frontMatter.segments[0].translatable, false);
+	});
+
+	it('건너뛴 한국어 줄은 원문 그대로 렌더되고 pending이 아니다', () => {
+		const blocks = parse('이 문단은 번역 없이 그대로 보여야 합니다.', 'ko');
+		const [rendered] = renderBlocks(blocks, new Map());
+		assert.equal(rendered.pending, false, 'pending이면 번역을 기다리는 것처럼 보인다');
+		assert.match(rendered.html, /이 문단은 번역 없이 그대로 보여야 합니다./);
+	});
+
+	it('한국어 문서는 수집 단계에서 API 입력이 비어 있다', () => {
+		const blocks = parse([
+			'# 문서 제목',
+			'',
+			'이 문단은 이미 한국어로 작성되어 있습니다.',
+			'',
+			'- `--flag` 옵션을 사용하면 빠르게 실행됩니다',
+		].join('\n'), 'ko');
+		assert.deepEqual(collectTranslatableTexts(blocks), []);
+	});
+});
+
+describe('이미지', () => {
+	it('https 이미지는 img로 실린다', () => {
+		const [block] = parse('![Usage](https://example.com/docs/usage.gif)');
+		const html = renderBlocks(block ? [block] : [], new Map(), { awaitingTranslation: false })[0].html;
+		assert.match(html, /<img class="tp-img-embed" src="https:\/\/example\.com\/docs\/usage\.gif" alt="Usage">/);
+	});
+
+	it('data:image URI도 실린다', () => {
+		const [block] = parse('![dot](data:image/png;base64,iVBORw0KGgo=)');
+		const html = renderBlocks([block], new Map(), { awaitingTranslation: false })[0].html;
+		assert.match(html, /<img class="tp-img-embed" src="data:image\/png;base64,iVBORw0KGgo=" alt="dot">/);
+	});
+
+	it('스킴 대소문자를 가리지 않는다', () => {
+		const [block] = parse('![dot](DATA:IMAGE/PNG;base64,iVBORw0KGgo=)');
+		const html = renderBlocks([block], new Map(), { awaitingTranslation: false })[0].html;
+		assert.match(html, /<img/, 'URI 스킴은 대소문자 구분이 없다');
+	});
+
+	it('load_remote_images가 꺼져 있으면 https 이미지를 싣지 않는다', () => {
+		const blocks = parseDocument(getParser(), '![Usage](https://example.com/a.png)', { loadRemoteImages: false });
+		const html = renderBlocks(blocks, new Map(), { awaitingTranslation: false })[0].html;
+		assert.equal(html.includes('<img'), false, '문서를 여는 것만으로 외부 요청이 나가면 안 된다');
+		assert.match(html, /<span class="tp-img">Usage<\/span>/);
+	});
+
+	it('꺼져 있어도 data: 이미지는 실린다 — 네트워크를 타지 않는다', () => {
+		const blocks = parseDocument(getParser(), '![dot](data:image/png;base64,iVBORw0KGgo=)', { loadRemoteImages: false });
+		const html = renderBlocks(blocks, new Map(), { awaitingTranslation: false })[0].html;
+		assert.match(html, /<img/);
+	});
+
+	it('기본값은 차단 — 옵션을 안 주면 원격 이미지가 실리지 않는다', () => {
+		const blocks = parseDocument(getParser(), '![Usage](https://example.com/a.png)');
+		const html = renderBlocks(blocks, new Map(), { awaitingTranslation: false })[0].html;
+		assert.equal(html.includes('<img'), false);
+	});
+
+	it('상대 경로는 CSP가 막으므로 alt로 남는다', () => {
+		const [block] = parse('![Usage](./docs/imgs/usage.gif)');
+		const html = renderBlocks([block], new Map(), { awaitingTranslation: false })[0].html;
+		assert.equal(html.includes('<img'), false, '실을 수 없는 주소를 img로 내면 깨진 이미지가 뜬다');
+		assert.match(html, /<span class="tp-img">Usage<\/span>/);
+	});
+
+	it('위험한 스킴은 img로 만들지 않는다', () => {
+		for (const source of ['![x](javascript:alert(1))', '![x](vbscript:foo)', '![x](http://example.com/a.png)']) {
+			const [block] = parse(source);
+			const html = renderBlocks([block], new Map(), { awaitingTranslation: false })[0].html;
+			assert.equal(html.includes('<img'), false, `${source} 는 실리면 안 된다`);
+		}
+	});
+
+	it('data:text/html은 이미지가 아니므로 거른다', () => {
+		const [block] = parse('![x](data:text/html;base64,PHNjcmlwdD4=)');
+		const html = renderBlocks([block], new Map(), { awaitingTranslation: false })[0].html;
+		assert.equal(html.includes('<img'), false);
+	});
+
+	it('alt와 src는 번역기에 넘어가지 않는다', () => {
+		const [block] = parse('![A very long descriptive caption](https://example.com/a.png)');
+		const [segment] = block.segments;
+		assert.equal(segment.masked.includes('example.com'), false);
+		assert.equal(segment.masked.includes('descriptive caption'), false);
+	});
+
+	it('번역기가 이미지를 삼켜도 문말에 되붙는다', () => {
+		const [block] = parse('See ![Usage](https://example.com/a.png) for the full walkthrough');
+		const [segment] = block.segments;
+		const restored = restoreSegment('전체 과정은 여기를 보세요', segment);
+		assert.match(restored.html, /tp-orphan/);
+		assert.match(restored.html, /<img class="tp-img-embed"/);
 	});
 });
 
@@ -195,6 +344,53 @@ describe('렌더', () => {
 		const [rendered] = renderBlocks(blocks, new Map());
 		assert.equal(rendered.pending, true);
 		assert.match(rendered.html, /has not been translated yet/);
+	});
+});
+
+describe('번역 없이 읽기 (API 키 없음)', () => {
+	const SOURCE = [
+		'---',
+		'description: A reader panel that renders markdown with translation',
+		'---',
+		'',
+		'# Getting started',
+		'',
+		'Run `npm install` before starting the development server.',
+		'',
+		'| Name | Value |',
+		'| --- | --- |',
+		'| alpha | one hundred |',
+	].join('\n');
+
+	it('번역이 하나도 없어도 원문이 그대로 렌더된다', () => {
+		const blocks = parse(SOURCE, 'ko');
+		const html = renderBlocks(blocks, new Map(), { awaitingTranslation: false })
+			.map(block => block.html)
+			.join('\n');
+		assert.match(html, /<h1>Getting started<\/h1>/);
+		assert.match(html, /<code>npm install<\/code>/);
+		assert.match(html, /<th[^>]*>Name<\/th>/);
+		assert.match(html, /renders markdown with translation/, 'front matter 값도 원문으로 남아야 한다');
+	});
+
+	it('awaitingTranslation=false면 pending이 남지 않는다', () => {
+		const blocks = parse(SOURCE, 'ko');
+		const rendered = renderBlocks(blocks, new Map(), { awaitingTranslation: false });
+		assert.equal(rendered.some(block => block.pending === true), false, 'pending이 남으면 영원히 기다리는 표시가 된다');
+	});
+
+	it('기본값은 pending을 남긴다 — 키가 있을 때의 스트리밍 경로', () => {
+		const blocks = parse(SOURCE, 'ko');
+		const rendered = renderBlocks(blocks, new Map());
+		assert.equal(rendered.some(block => block.pending === true), true);
+	});
+
+	it('pending 차이는 블록 hash에 반영된다', () => {
+		const blocks = parse(SOURCE, 'ko');
+		const awaiting = renderBlocks(blocks, new Map());
+		const settled = renderBlocks(blocks, new Map(), { awaitingTranslation: false });
+		const changed = awaiting.filter((block, index) => block.hash !== settled[index].hash);
+		assert.equal(changed.length > 0, true, 'hash가 같으면 패치가 스킵돼 pending 표시가 안 걷힌다');
 	});
 });
 

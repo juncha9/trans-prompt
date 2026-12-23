@@ -47,6 +47,36 @@ export interface SourceBlock {
 const SAFE_LINK_SCHEMES = new Set(['http', 'https', 'mailto']);
 
 /**
+ * webview가 그대로 로드할 수 있는 이미지 주소만 통과시킨다. 못 싣는 주소는 null.
+ *
+ * 패널 CSP의 img-src가 여는 것은 `https:`와 `data:` 둘뿐이다. 상대 경로 로컬 이미지는
+ * asWebviewUri 변환과 localResourceRoots 등록이 필요해 파서 단계에서 만들 수 없다 — alt로 남는다.
+ *
+ * @param allowRemote false면 원격(https) 이미지를 거부한다. data: 는 문서에 내장된 것이라
+ *   외부 요청이 발생하지 않으므로 이 스위치와 무관하게 통과한다.
+ */
+function toEmbeddableImageSrc(src: string | null, allowRemote: boolean): string | null {
+	if (src == null || src === '') {
+		return null;
+	}
+	// URI 스킴은 대소문자를 가리지 않는다 — `DATA:IMAGE/PNG`도 유효한 표기다
+	if (src.toLowerCase().startsWith('data:image/') == true) {
+		return src;
+	}
+	if (allowRemote == false) {
+		return null;
+	}
+	const schemeMatch = /^([a-zA-Z][\w+.-]*):/.exec(src);
+	if (schemeMatch == null) {
+		return null;
+	}
+	if (schemeMatch[1].toLowerCase() !== 'https') {
+		return null;
+	}
+	return src;
+}
+
+/**
  * front matter를 파싱 전에 잘라내면 안 된다 — `---\nname: x\n---`를 코어가
  * thematic break + setext heading으로 오독한다. line 0에서만 발동하는 진짜 block rule로 넣어야
  * 뒤따르는 모든 토큰의 map이 절대 라인 번호를 그대로 유지한다.
@@ -135,7 +165,14 @@ function classifyHref(href: string | null): { href: string; kind: 'external' | '
 	return { href, kind: 'external' };
 }
 
-function walkInline(children: readonly Token[], builder: SegmentBuilder): void {
+export interface ParseOptions {
+	/** 주면 이미 그 언어로 쓰인 세그먼트가 translatable=false로 나온다 */
+	readonly targetLanguage?: string;
+	/** true면 https 이미지를 <img>로 싣는다. 기본은 false — 문서를 여는 것만으로 외부 요청이 나가지 않게 */
+	readonly loadRemoteImages?: boolean;
+}
+
+function walkInline(children: readonly Token[], builder: SegmentBuilder, options: ParseOptions): void {
 	for (const child of children) {
 		switch (child.type) {
 			case 'text':
@@ -193,15 +230,24 @@ function walkInline(children: readonly Token[], builder: SegmentBuilder): void {
 				break;
 
 			case 'image': {
-				// 패널은 원격 이미지를 로드하지 않는다. alt만 보여주고 번역 대상에서도 뺀다
+				// alt는 어느 쪽이든 번역 대상에서 빠진다 — 통째로 보호 조각이 된다
 				const alt = child.content;
-				builder.pushGuard(`<span class="tp-img">${escapeHtml(alt)}</span>`, alt, 'image');
+				const embeddable = toEmbeddableImageSrc(child.attrGet('src'), options.loadRemoteImages ?? false);
+				if (embeddable == null) {
+					builder.pushGuard(`<span class="tp-img">${escapeHtml(alt)}</span>`, alt, 'image');
+					break;
+				}
+				builder.pushGuard(
+					`<img class="tp-img-embed" src="${escapeHtml(embeddable)}" alt="${escapeHtml(alt)}">`,
+					alt,
+					'image'
+				);
 				break;
 			}
 
 			default:
 				if (child.children != null && child.children.length > 0) {
-					walkInline(child.children, builder);
+					walkInline(child.children, builder, options);
 					break;
 				}
 				if (child.content !== '') {
@@ -259,12 +305,12 @@ function isProseValue(value: string): boolean {
 	return words.length >= 4;
 }
 
-function buildSegment(inline: Token | undefined): Segment {
+function buildSegment(inline: Token | undefined, options: ParseOptions): Segment {
 	const builder = new SegmentBuilder();
 	if (inline != null) {
-		walkInline(inline.children ?? [], builder);
+		walkInline(inline.children ?? [], builder, options);
 	}
-	return builder.build();
+	return builder.build({ targetLanguage: options.targetLanguage });
 }
 
 function toAlign(style: string | null): 'left' | 'center' | 'right' | null {
@@ -291,8 +337,9 @@ function toAlign(style: string | null): 'left' | 'center' | 'right' | null {
  *  2) 리스트/인용 중첩은 스택으로 깊이만 추적하고, 블록 자체는 평평하게 나열한다
  *  3) 표는 셀마다 세그먼트를 만들어 한 블록에 모은다
  *  4) 같은 내용이 여러 번 나와도 구분되도록 id에 등장 순번을 붙인다
+ *
  */
-export function parseDocument(md: MarkdownIt, source: string): SourceBlock[] {
+export function parseDocument(md: MarkdownIt, source: string, options: ParseOptions = {}): SourceBlock[] {
 	const tokens = md.parse(source, {});
 	const blocks: SourceBlock[] = [];
 	const occurrences = new Map<string, number>();
@@ -307,7 +354,7 @@ export function parseDocument(md: MarkdownIt, source: string): SourceBlock[] {
 	let pendingCellAlign: 'left' | 'center' | 'right' | null = null;
 
 	function push(block: Omit<SourceBlock, 'id'>): void {
-		const fingerprint = `${block.kind} ${block.segments.map(s => s.masked).join(' ')} ${block.raw ?? ''}`;
+		const fingerprint = `${block.kind}\u0000${block.segments.map(s => s.masked).join('\u0000')}\u0000${block.raw ?? ''}`;
 		const digest = createHash('sha1').update(fingerprint).digest('base64url').slice(0, 10);
 		const seenCount = occurrences.get(digest) ?? 0;
 		occurrences.set(digest, seenCount + 1);
@@ -329,7 +376,7 @@ export function parseDocument(md: MarkdownIt, source: string): SourceBlock[] {
 				for (const entry of entries) {
 					const builder = new SegmentBuilder();
 					builder.pushText(entry.value);
-					segments.push(builder.build({ translatable: isProseValue(entry.value) }));
+					segments.push(builder.build({ translatable: isProseValue(entry.value), targetLanguage: options.targetLanguage }));
 					keys.push(entry.key);
 				}
 				push({
@@ -383,7 +430,7 @@ export function parseDocument(md: MarkdownIt, source: string): SourceBlock[] {
 					push({
 						kind: 'heading', startLine, endLine, quote: quoteDepth,
 						depth: Number(previous.tag.slice(1)) || 1,
-						segments: [buildSegment(token)],
+						segments: [buildSegment(token, options)],
 					});
 					break;
 				}
@@ -395,21 +442,21 @@ export function parseDocument(md: MarkdownIt, source: string): SourceBlock[] {
 						ordered: pendingItem.ordered,
 						marker: pendingItem.marker,
 						checked,
-						segments: [buildSegment(token)],
+						segments: [buildSegment(token, options)],
 					});
 					pendingItem = undefined;
 					break;
 				}
 				if (table != null) {
 					// 표 셀은 th_open/td_open 다음에 오는 inline이다
-					table.segments.push(buildSegment(token));
+					table.segments.push(buildSegment(token, options));
 					table.cells.push({ row: tableRow, header: inHeaderRow, align: pendingCellAlign });
 					break;
 				}
 				push({
 					kind: 'paragraph', startLine, endLine, quote: quoteDepth,
 					depth: listStack.length,
-					segments: [buildSegment(token)],
+					segments: [buildSegment(token, options)],
 				});
 				break;
 			}

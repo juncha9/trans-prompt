@@ -1,10 +1,16 @@
 import { rmSync } from "node:fs";
 import { build, context } from "esbuild";
 
-const IS_PRODUCTION = process.argv.includes("--production");
+/**
+ * 개발 빌드는 watch 하나뿐이다.
+ *
+ * 일회성 `build`는 항상 배포 산출물(minify, 소스맵 없음)을 만든다 — dev/prod 두 벌을 유지하면
+ * 어느 쪽이 마지막으로 dist를 채웠는지에 따라 패키징 결과가 달라진다.
+ * F5는 tasks.json의 기본 빌드 태스크(watch)를 거치므로 디버깅용 소스맵은 그대로 나온다.
+ */
 const IS_WATCH = process.argv.includes("--watch");
 
-// esbuild는 outdir을 비우지 않는다. 정리하지 않으면 dev 빌드가 남긴 .map이 minify된 산출물 옆에
+// esbuild는 outdir을 비우지 않는다. 정리하지 않으면 watch가 남긴 .map이 minify된 산출물 옆에
 // 그대로 남아 디버거가 엉뚱한 소스를 가리킨다. watch에서는 재빌드마다가 아니라 기동 시 1회만.
 rmSync("dist", { recursive: true, force: true });
 
@@ -43,8 +49,8 @@ const EXTENSION_OPTIONS = {
     platform: "node",
     target: "node20",
     external: ["vscode"],
-    minify: IS_PRODUCTION,
-    sourcemap: IS_PRODUCTION == false,
+    minify: IS_WATCH == false,
+    sourcemap: IS_WATCH,
     sourcesContent: false,
     logLevel: "silent",
     plugins: [singleLineDiagnosticsPlugin],
@@ -58,20 +64,22 @@ const WEBVIEW_OPTIONS = {
     format: "iife",
     platform: "browser",
     target: "es2022",
-    minify: IS_PRODUCTION,
-    sourcemap: IS_PRODUCTION == false,
+    minify: IS_WATCH == false,
+    sourcemap: IS_WATCH,
     sourcesContent: false,
     logLevel: "silent",
     plugins: [singleLineDiagnosticsPlugin],
 };
 
 /**
- * 유닛 테스트 번들. markdown/ 계층은 vscode를 import하지 않으므로 Electron 호스트 없이
- * `node --test`로 바로 돌릴 수 있다.
+ * 유닛 테스트 번들. markdown/ 과 theme/theme-file 계층은 vscode를 import하지 않으므로
+ * Electron 호스트 없이 `node --test`로 바로 돌릴 수 있다.
+ * 새 테스트 파일은 여기 entryPoints와 package.json의 test 스크립트 양쪽에 추가한다.
  */
 const TEST_OPTIONS = {
-    entryPoints: ["src/tests/markdown.test.ts"],
-    outfile: "dist/tests/markdown.test.cjs",
+    entryPoints: ["src/tests/markdown.test.ts", "src/tests/theme.test.ts"],
+    outdir: "dist/tests",
+    outExtension: { ".js": ".cjs" },
     bundle: true,
     format: "cjs",
     platform: "node",

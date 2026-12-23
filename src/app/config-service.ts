@@ -5,6 +5,7 @@ export const CONFIG_SECTION = 'trans-prompt';
 export interface TransPromptConfig {
 	readonly target_language: string;
 	readonly google_api_key: string;
+	readonly load_remote_images: boolean;
 }
 
 function readConfig(): TransPromptConfig {
@@ -12,6 +13,7 @@ function readConfig(): TransPromptConfig {
 	return {
 		target_language: configuration.get<string>('target_language', 'ko'),
 		google_api_key: configuration.get<string>('google_api_key', ''),
+		load_remote_images: configuration.get<boolean>('load_remote_images', false),
 	};
 }
 
@@ -46,8 +48,10 @@ export class ConfigService implements vscode.Disposable {
 	/**
 	 * 설정을 Global 스코프에 기록한다.
 	 * 기록이 끝나면 onDidChangeConfiguration이 발화하므로 호출부가 따로 재번역을 트리거할 필요는 없다.
+	 *
+	 * 문자열 설정만 받는다 — boolean 설정에 문자열을 흘려넣는 실수를 타입에서 막는다.
 	 */
-	public async update(key: keyof TransPromptConfig, value: string): Promise<void> {
+	public async update(key: 'target_language' | 'google_api_key', value: string): Promise<void> {
 		const configuration = vscode.workspace.getConfiguration(CONFIG_SECTION);
 		await configuration.update(key, value, vscode.ConfigurationTarget.Global);
 	}

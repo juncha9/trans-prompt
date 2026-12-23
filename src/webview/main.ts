@@ -120,7 +120,7 @@ function renderAll(blocks: PanelBlock[]): void {
 	mounted = new Map();
 
 	if (blocks.length === 0) {
-		renderNotice('No translatable content.');
+		renderNotice('This document is empty.');
 		return;
 	}
 
@@ -222,6 +222,37 @@ function renderNotice(text: string, action?: NoticeAction): void {
 	root.replaceChildren(wrapper);
 }
 
+/** `#rrggbb`(+선택적 alpha)만 통과시킨다 — 테마 파일에서 온 값이라 CSS로 흘리기 전에 형태를 검사한다 */
+const HEX_COLOR = /^#[0-9a-fA-F]{3,8}$/;
+
+/** 직전에 꽂아둔 --tp-hl-* 이름들. 테마가 바뀌면 이 목록을 지우고 새로 채운다 */
+let appliedThemeVariables: string[] = [];
+
+/**
+ * 확장이 읽어온 테마 색을 :root 변수로 꽂는다. highlight.css가 이 변수를 먼저 보고,
+ * 없으면 --vscode-charts-* 폴백으로 그린다.
+ *
+ * 새로 꽂기 전에 이전 것을 전부 지운다 — 덮어쓰기만 하면 새 테마에 없는 변수가 살아남아
+ * 이전 테마 색이 섞인다. 전부 지우면 폴백 색으로 정확히 되돌아간다.
+ *
+ * CSSOM(setProperty)은 CSP style-src의 인라인 제한을 받지 않는다 — <style> 태그를 새로
+ * 만들거나 style 속성을 쓰면 nonce가 필요해진다.
+ */
+function applyThemeColors(colors: Record<string, string>): void {
+	for (const name of appliedThemeVariables) {
+		document.documentElement.style.removeProperty(name);
+	}
+	appliedThemeVariables = [];
+
+	for (const [name, value] of Object.entries(colors)) {
+		if (name.startsWith('--tp-hl-') == false || HEX_COLOR.test(value) == false) {
+			continue;
+		}
+		document.documentElement.style.setProperty(name, value);
+		appliedThemeVariables.push(name);
+	}
+}
+
 // 링크는 브라우저 기본 동작에 맡기지 않는다. default-src 'none' 아래에서 앵커 동작이
 // 일관되지 않고, 스킴 검증과 상대경로 해석은 확장 쪽에서 해야 하기 때문.
 document.addEventListener('click', (event) => {
@@ -260,6 +291,10 @@ window.addEventListener('message', (event: MessageEvent<ExtToWebview>) => {
 	}
 	if (message.type === 'notice') {
 		renderNotice(message.text, message.action);
+		return;
+	}
+	if (message.type === 'themeColors') {
+		applyThemeColors(message.colors);
 	}
 });
 

@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import * as vscode from 'vscode';
 import type { ExtToWebview, NoticeAction, PanelBlock, WebviewAction, WebviewToExt } from '../shared/protocol';
+import { readTokenColors } from '../theme/token-colors';
 
 export const PANEL_VIEW_TYPE = 'transPromptPanel';
 
@@ -53,6 +54,13 @@ export class ReaderPanel implements vscode.Disposable {
 		this.panel.webview.onDidReceiveMessage((message: WebviewToExt) => {
 			this.handleMessage(message);
 		}, null, this.disposables);
+
+		// 테마를 바꾸면 workbench 색은 웹뷰가 알아서 갱신하지만 tokenColors는 우리가 다시 읽어야 한다
+		vscode.window.onDidChangeActiveColorTheme(() => {
+			void this.sendThemeColors();
+		}, null, this.disposables);
+
+		void this.sendThemeColors();
 	}
 
 	public static showOrCreate(extensionUri: vscode.Uri, callbacks: ReaderPanelCallbacks): ReaderPanel {
@@ -117,6 +125,20 @@ export class ReaderPanel implements vscode.Disposable {
 			this.disposables.pop()?.dispose();
 		}
 		notifyDispose?.();
+	}
+
+	/**
+	 * 테마 색을 읽어 웹뷰로 보낸다.
+	 *
+	 * post()가 ready 전 메시지를 큐에 담으므로, 생성 직후 호출해도 첫 render보다 먼저 도착한다 —
+	 * 색이 없는 상태로 코드가 한 번 그려졌다가 바뀌는 깜빡임이 생기지 않는다.
+	 *
+	 * 빈 맵이어도 반드시 보낸다. 건너뛰면 웹뷰에 직전 테마의 색이 그대로 남아,
+	 * 파싱에 실패한 새 테마 위에 이전 테마 색이 얹힌 화면이 된다.
+	 */
+	private async sendThemeColors(): Promise<void> {
+		const colors = await readTokenColors();
+		this.post({ type: 'themeColors', colors });
 	}
 
 	private post(message: ExtToWebview): void {
@@ -188,7 +210,7 @@ export class ReaderPanel implements vscode.Disposable {
 <title>Trans Prompt</title>
 </head>
 <body>
-<div id="root"><div class="empty">Waiting for translations…</div></div>
+<div id="root"><div class="empty">Loading…</div></div>
 <script nonce="${nonce}" src="${scriptUri}"></script>
 </body>
 </html>`;

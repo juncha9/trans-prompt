@@ -24,8 +24,22 @@ const ACTION_COMMANDS: Record<WebviewAction, string> = {
 
 const EXTERNAL_LINK_SCHEMES = new Set(['http', 'https', 'mailto']);
 
+const MARKDOWN_EXTENSIONS = ['.md', '.markdown', '.mdx'];
+
+/**
+ * 언어 모드와 확장자 중 하나라도 맞으면 마크다운으로 본다. 둘 다 필요하다:
+ *
+ * - languageId만 보면 다른 확장이 `.md`를 자기 언어로 채간 파일이 빠진다.
+ *   (스킬 문서를 `skill` 언어로 연결하는 확장이 실제로 그렇게 한다)
+ * - 확장자만 보면 `.markdown`/`.mdx`와 "언어 모드를 Markdown으로 바꾼 무확장자 파일"이 빠지고,
+ *   activationEvents가 `onLanguage:markdown`인 것과도 어긋난다.
+ */
 function isMarkdown(document: vscode.TextDocument): boolean {
-	return document.fileName.endsWith('.md');
+	if (document.languageId === 'markdown') {
+		return true;
+	}
+	const fileName = document.fileName.toLowerCase();
+	return MARKDOWN_EXTENSIONS.some(extension => fileName.endsWith(extension) === true);
 }
 
 /**
@@ -87,6 +101,8 @@ export class TransPromptController implements vscode.Disposable {
 	public enable(): void {
 		const editor = this.activeEditor;
 		if (editor == null || isMarkdown(editor.document) == false) {
+			// 커맨드 팔레트에서는 대상이 아닌 편집기에서도 실행할 수 있다 — 조용히 삼키지 않는다
+			void vscode.window.showInformationMessage('Trans Prompt: open a Markdown document first.');
 			return;
 		}
 		this.enabledDocuments.add(editor.document.uri.toString());
@@ -124,6 +140,8 @@ export class TransPromptController implements vscode.Disposable {
 		}
 		const invalidated = await session.invalidateAt(editor.selection.active.line);
 		if (invalidated == false) {
+			// 코드 블록·구분선·빈 줄, 그리고 이미 대상 언어인 블록에는 버릴 번역 자체가 없다
+			void vscode.window.showInformationMessage('Trans Prompt: no translated text at the cursor.');
 			return;
 		}
 		session.request('reload');

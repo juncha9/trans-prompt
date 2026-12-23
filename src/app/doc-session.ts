@@ -96,8 +96,15 @@ export class DocSession implements vscode.Disposable {
 		void this.drain();
 	}
 
-	/** 캐시가 통째로 비워졌을 때처럼, 다음 요청이 무조건 다시 돌아야 하는 경우 */
+	/**
+	 * 캐시가 통째로 비워졌을 때처럼, 다음 요청이 무조건 다시 돌아야 하는 경우.
+	 *
+	 * 진행 중인 요청도 끊는다 — 이전 설정(언어/키) 기준으로 날아간 요청이라 결과를 쓸 수 없고,
+	 * 그대로 두면 언어를 바꾼 뒤에도 이전 언어 번역이 계속 도착해 화면에 얹힌다.
+	 */
 	public invalidate(): void {
+		this.abortController?.abort();
+		this.abortController = undefined;
 		this.renderedVersion = -1;
 		this.sentHashes.clear();
 		this.lastNotice = undefined;
@@ -112,8 +119,12 @@ export class DocSession implements vscode.Disposable {
 	 * @returns 지운 세그먼트가 하나라도 있으면 true
 	 */
 	public async invalidateAt(line: number): Promise<boolean> {
-		const targetLanguage = this.getConfig().target_language;
-		const blocks = parseDocument(getParser(), this.document.getText());
+		const config = this.getConfig();
+		const targetLanguage = config.target_language;
+		const blocks = parseDocument(getParser(), this.document.getText(), {
+			targetLanguage,
+			loadRemoteImages: config.load_remote_images,
+		});
 		const block = blocks.find(candidate => line >= candidate.startLine && line < candidate.endLine);
 		if (block == null) {
 			return false;
@@ -131,6 +142,9 @@ export class DocSession implements vscode.Disposable {
 			return false;
 		}
 
+		// 진행 중인 실행이 방금 지운 세그먼트를 캐시에 다시 써버리면 재번역이 조용히 무산된다
+		this.abortController?.abort();
+		this.abortController = undefined;
 		this.renderedVersion = -1;
 		this.sentHashes.clear();
 		return true;
@@ -183,30 +197,27 @@ export class DocSession implements vscode.Disposable {
 	}
 
 	/**
-	 * 문서를 파싱하고 번역해 패널 블록을 만든다.
+	 * 문서를 파싱해 패널 블록을 만들고, 가능하면 번역까지 얹는다.
 	 *
 	 * Flow:
-	 *  1) API 키 검증
-	 *  2) markdown-it으로 블록 파싱 — 각 블록이 소스 라인 범위와 세그먼트를 갖는다
-	 *  3) 캐시 히트만으로 1차 렌더 (미번역 세그먼트는 원문이 그대로 보인다)
-	 *  4) 캐시 미스를 청크로 나눠 번역하고, 청크가 끝날 때마다 바뀐 블록만 패치
-	 *  5) 커밋 가드 — 번역 도중 문서가 바뀌었으면 남은 결과를 버리고 다음 루프에 맡긴다
+	 *  1) markdown-it으로 블록 파싱 — 각 블록이 소스 라인 범위와 세그먼트를 갖는다
+	 *  2) 캐시 히트를 모으고 미스를 추린다
+	 *  3) API 키가 없으면 원문 리더로 확정하고 끝낸다 — 번역은 부가 기능이지 열람의 전제가 아니다
+	 *  4) 캐시로 채울 수 있는 만큼 먼저 그린다 (미번역 세그먼트는 원문이 그대로 보인다)
+	 *  5) 캐시 미스를 청크로 나눠 번역하고, 청크가 끝날 때마다 바뀐 블록만 패치
+	 *  6) 커밋 가드 — 번역 도중 문서가 바뀌었으면 남은 결과를 버리고 다음 루프에 맡긴다
 	 */
 	private async runOnce(): Promise<void> {
-		// (1) API 키 검증
+		// (1) 파싱
 		const config = this.getConfig();
-		const apiKey = config.google_api_key.trim();
-		if (apiKey === '') {
-			this.notifyOnce('Trans Prompt: Google API key is not configured.');
-			return;
-		}
-
-		// (2) 파싱
 		const startVersion = this.document.version;
 		const targetLanguage = config.target_language;
-		const sourceBlocks = parseDocument(getParser(), this.document.getText());
+		const sourceBlocks = parseDocument(getParser(), this.document.getText(), {
+			targetLanguage,
+			loadRemoteImages: config.load_remote_images,
+		});
 
-		// (3) 캐시로 채울 수 있는 만큼 먼저 그린다
+		// (2) 캐시 히트 / 미스 분류
 		const translations = new Map<string, string>();
 		const missing: string[] = [];
 		for (const text of collectTranslatableTexts(sourceBlocks)) {
@@ -217,6 +228,19 @@ export class DocSession implements vscode.Disposable {
 			}
 			missing.push(text);
 		}
+
+		// (3) 키가 없으면 번역은 영영 도착하지 않는다. pending을 남기지 않고 원문 그대로 확정한다
+		const apiKey = config.google_api_key.trim();
+		if (apiKey === '') {
+			this.publish(renderBlocks(sourceBlocks, translations, { awaitingTranslation: false }), true);
+			this.renderedVersion = startVersion;
+			if (missing.length > 0) {
+				this.notifyOnce('Trans Prompt: showing the original. Set a Google API key to translate.');
+			}
+			return;
+		}
+
+		// (4) 캐시로 채울 수 있는 만큼 먼저 그린다
 		this.publish(renderBlocks(sourceBlocks, translations), true);
 
 		if (missing.length === 0) {
@@ -224,7 +248,7 @@ export class DocSession implements vscode.Disposable {
 			return;
 		}
 
-		// (4) 청크 단위 번역 — 도착하는 대로 패치해 전체 재렌더를 피한다
+		// (5) 청크 단위 번역 — 도착하는 대로 패치해 전체 재렌더를 피한다
 		const translator = new GcpTranslator(apiKey);
 		this.abortController = new AbortController();
 		const signal = this.abortController.signal;
@@ -234,7 +258,7 @@ export class DocSession implements vscode.Disposable {
 				return;
 			}
 			try {
-				const results = await translator.translateBatch(chunk, targetLanguage, 'en', signal);
+				const results = await translator.translateBatch(chunk, targetLanguage, signal);
 				for (let index = 0; index < chunk.length; index++) {
 					translations.set(chunk[index], results[index]);
 					await this.cache.set(chunk[index], targetLanguage, results[index]);
@@ -264,7 +288,8 @@ export class DocSession implements vscode.Disposable {
 			this.publish(renderBlocks(sourceBlocks, translations), false);
 		}
 
-		// (5) 커밋 가드
+		// (6) 커밋 가드
+		this.abortController = undefined;
 		if (this.document.version === startVersion) {
 			this.renderedVersion = startVersion;
 		}

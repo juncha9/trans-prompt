@@ -341,6 +341,22 @@
 	background: var(--vscode-textPreformat-background, var(--tp-tint-2));
 }
 
+/*
+ * 코드 블록 안의 code는 배경도 여백도 갖지 않는다 — 그건 바깥 pre의 몫이다.
+ * 이 리셋을 빼면 웹뷰 기본 스타일의 `code { background }`가 살아나고, code는 inline이라
+ * 배경이 줄마다 텍스트 폭만큼만 그려져 코드 블록이 얼룩덜룩해진다.
+ */
+.reader pre > code {
+	display: block;
+	padding: 0;
+	border: 0;
+	border-radius: 0;
+	background: none;
+	color: inherit;
+	font-family: inherit;
+	font-size: inherit;
+}
+
 /* ── 표 ─────────────────────────────────────────────────── */
 
 .tp-table-scroll {
@@ -457,6 +473,7 @@
 	opacity: 0.72;
 }
 
+/* 실을 수 없는 주소(상대 경로 등)의 이미지 — alt만 남는다 */
 .tp-img {
 	color: var(--vscode-descriptionForeground);
 	font-style: italic;
@@ -464,6 +481,14 @@
 
 .tp-img::before {
 	content: '\1F5BC\FE0F  ';
+}
+
+.tp-img-embed {
+	max-width: 100%;
+	height: auto;
+	border-radius: 4px;
+	/* 로드 실패 시 브라우저가 그리는 alt 텍스트가 본문 줄에 얹히지 않게 한다 */
+	vertical-align: middle;
 }
 
 /* 번역기가 잃어버려 문말에 되붙인 조각 */

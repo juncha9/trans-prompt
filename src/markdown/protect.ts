@@ -81,7 +81,54 @@ const GUARD_PATTERNS: readonly { reason: GuardReason; pattern: RegExp }[] = [
 ];
 
 /** 유실되면 정보 손실이 큰 조각 — 복원 실패 시 문말에라도 덧붙인다 */
-const CRITICAL_REASONS = new Set<GuardReason>(['code', 'url', 'path', 'template_var']);
+const CRITICAL_REASONS = new Set<GuardReason>(['code', 'url', 'path', 'template_var', 'image']);
+
+/**
+ * 대상 언어를 식별하는 문자 체계. 값은 글자 하나를 검사하는 정규식이다.
+ *
+ * 라틴 문자를 공유하는 언어(en/fr/de/es/it/pt…)는 글자만으로 구분할 수 없어 목록에 없고,
+ * 그런 대상 언어에서는 "이미 번역된 줄" 판정이 통째로 꺼진다 — 2.x 이전과 같은 동작이다.
+ */
+const TARGET_SCRIPTS: Record<string, RegExp> = {
+	ko: /\p{Script=Hangul}/u,
+	ja: /\p{Script=Hiragana}|\p{Script=Katakana}|\p{Script=Han}/u,
+	zh: /\p{Script=Han}/u,
+	ru: /\p{Script=Cyrillic}/u,
+	uk: /\p{Script=Cyrillic}/u,
+	el: /\p{Script=Greek}/u,
+	th: /\p{Script=Thai}/u,
+	he: /\p{Script=Hebrew}/u,
+	ar: /\p{Script=Arabic}/u,
+	hi: /\p{Script=Devanagari}/u,
+};
+
+/**
+ * 자연어 글자 중 대상 스크립트가 이 비율 이상이면 이미 그 언어로 쓰인 줄로 본다.
+ *
+ * 0.3은 "한국어 문장에 영문 기술 용어가 섞인 줄"과 "영어 문장에 한글 단어가 하나 낀 줄"을 가른다.
+ * `Set \`LOG_DIR\` 환경변수`는 4/7로 건너뛰고, `The --fast flag enables 빠른 모드`는 5/27로 번역된다.
+ */
+const TARGET_SCRIPT_RATIO = 0.3;
+
+/** `ko`, `zh-CN`, `pt_BR` 같은 태그에서 스크립트 조회에 쓰는 기본 서브태그만 뽑는다 */
+function toBaseLanguage(languageTag: string): string {
+	return languageTag.trim().toLowerCase().split(/[-_]/)[0];
+}
+
+/**
+ * 이미 대상 언어로 쓰여 있어 번역기를 태울 이유가 없는 글자 구성인지 본다.
+ *
+ * @param letters 보호 조각을 걷어낸 뒤 남은 자연어 글자들 (`\p{L}` 매치 결과)
+ */
+function isAlreadyTargetLanguage(letters: readonly string[], targetLanguage: string): boolean {
+	const script = TARGET_SCRIPTS[toBaseLanguage(targetLanguage)];
+	if (script == null) {
+		return false;
+	}
+	const targetLetters = letters.filter(letter => script.test(letter) == true);
+	const ratio = targetLetters.length / letters.length;
+	return ratio >= TARGET_SCRIPT_RATIO;
+}
 
 /**
  * 한 블록의 인라인 내용을 훑으며 세그먼트를 조립한다.
@@ -139,24 +186,30 @@ export class SegmentBuilder {
 	/**
 	 * @param options.translatable false를 주면 자연어 판정과 무관하게 번역을 건너뛴다.
 	 *   front matter의 `name: gitflux`처럼 문법적으로는 단어지만 식별자인 값에 쓴다.
+	 * @param options.targetLanguage 주면 이미 그 언어로 쓰인 세그먼트도 번역에서 뺀다.
 	 */
-	public build(options?: { translatable?: boolean }): Segment {
+	public build(options?: { translatable?: boolean; targetLanguage?: string }): Segment {
 		const masked = this.parts.join('');
 		if (options?.translatable === false) {
 			return { masked, guards: this.guards, translatable: false };
 		}
-		return { masked, guards: this.guards, translatable: isTranslatable(masked) };
+		return { masked, guards: this.guards, translatable: isTranslatable(masked, options?.targetLanguage) };
 	}
 }
 
 /**
  * 번역기를 태울 가치가 있는 문자열인지 판정한다.
- * `- \`--flag\`: v1.2.3`처럼 보호 조각과 기호만 남는 줄은 API를 타지 않고 그대로 렌더된다.
+ *
+ * 두 종류를 거른다 — `- \`--flag\`: v1.2.3`처럼 보호 조각과 기호만 남는 줄,
+ * 그리고 이미 대상 언어로 쓰여 있는 줄. 둘 다 API를 타지 않고 원문 그대로 렌더된다.
  */
-function isTranslatable(masked: string): boolean {
+function isTranslatable(masked: string, targetLanguage?: string): boolean {
 	const bare = masked.replace(createSentinelScanner(), ' ');
 	const letters = bare.match(/\p{L}/gu);
 	if (letters == null || letters.length < 3) {
+		return false;
+	}
+	if (targetLanguage != null && isAlreadyTargetLanguage(letters, targetLanguage) == true) {
 		return false;
 	}
 	return true;

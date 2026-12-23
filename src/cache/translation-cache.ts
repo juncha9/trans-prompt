@@ -16,7 +16,6 @@ const LEGACY_NAMESPACE = 'translation';
 export class TranslationCache {
 	private readonly cache: Cache;
 	private readonly legacy: Cache;
-	private legacyHits = 0;
 
 	constructor(globalState: Memento) {
 		this.cache = new Cache(globalState, NAMESPACE);
@@ -46,7 +45,6 @@ export class TranslationCache {
 			return undefined;
 		}
 		void this.cache.set(key, legacyHit);
-		this.legacyHits += 1;
 		return legacyHit;
 	}
 
@@ -72,10 +70,5 @@ export class TranslationCache {
 
 	get size(): number {
 		return this.cache.size;
-	}
-
-	/** 이번 세션에서 v1 캐시를 재사용한 횟수 — 마이그레이션 효과 확인용 */
-	get legacyHitCount(): number {
-		return this.legacyHits;
 	}
 }

@@ -1,5 +1,23 @@
 # Changelog
 
+## [2.1.0] - 2026-08-09
+
+### Added
+
+- **Reads without an API key** — with no Google API key set, the panel shows the original document instead of stopping
+- **`trans-prompt.load_remote_images`** setting (off by default) — loads images hosted over `https` in the reader panel
+- **`.markdown` and `.mdx` files**, and any file whose language mode is Markdown, now open in the reader
+
+### Changed
+
+- **Code block colors come from the active theme's syntax colors**, so they match the editor
+- **Text already written in the target language is skipped**, so it is neither sent to the API nor billed
+
+### Fixed
+
+- Translations for the previous language no longer keep arriving after the target language is changed
+- Code blocks no longer show a patchy background behind each line
+
 ## [2.0.0] - 2026-07-27
 
 Trans Prompt is now a **Markdown reader** rather than a line-by-line translation overlay. The side panel renders the document the way a Markdown preview would, in your language.

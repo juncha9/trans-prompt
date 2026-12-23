@@ -96,13 +96,15 @@ export class GcpTranslator {
 	 * Translates multiple texts in one API call.
 	 * Google Translate v2 accepts an array for `q` and returns translations in the same order.
 	 *
+	 * 원문 언어는 지정하지 않는다 — v2는 `source`가 없으면 항목마다 언어를 감지한다.
+	 * 'en' 고정이던 시절에는 일본어/중국어/러시아어 문서가 "영어로 간주된 채" 번역돼 결과가 깨졌다.
+	 *
 	 * 재시도 가능한 실패(429 / 5xx / 네트워크)는 간격을 늘려가며 다시 시도하고,
 	 * 그 외에는 즉시 TranslationError로 던진다.
 	 */
 	async translateBatch(
 		texts: string[],
 		targetLang: string,
-		sourceLang: string = 'en',
 		signal?: AbortSignal
 	): Promise<string[]> {
 		if (!this.apiKey) {
@@ -118,7 +120,7 @@ export class GcpTranslator {
 				throw new TranslationError('cancelled', false, 'translation cancelled');
 			}
 			try {
-				const results = await this.requestOnce(texts, targetLang, sourceLang, signal);
+				const results = await this.requestOnce(texts, targetLang, signal);
 				return results;
 			}
 			catch (error: unknown) {
@@ -138,17 +140,18 @@ export class GcpTranslator {
 	private async requestOnce(
 		texts: string[],
 		targetLang: string,
-		sourceLang: string,
 		signal?: AbortSignal
 	): Promise<string[]> {
 		const url = `https://translation.googleapis.com/language/translate/v2?key=${this.apiKey}`;
+		// source를 빼면 v2가 항목마다 원문 언어를 감지한다
+		const payload = { q: texts, target: targetLang, format: 'text' };
 
 		let response: Response;
 		try {
 			response = await fetch(url, {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ q: texts, target: targetLang, source: sourceLang, format: 'text' }),
+				body: JSON.stringify(payload),
 				signal,
 			});
 		}

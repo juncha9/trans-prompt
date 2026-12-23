@@ -1,9 +1,11 @@
 /*
- * highlight.js 토큰 클래스 → VSCode 테마 색 매핑.
+ * highlight.js 토큰 클래스 → 색 매핑.
  *
- * VSCode는 등록된 테마 색을 --vscode-*로 웹뷰에 주입하지만 TextMate 토큰색은 노출하지 않는다.
- * 가장 가까운 대용품이 --vscode-charts-* — 테마가 실제로 정의하는 값이라 라이트/다크 양쪽에서
- * hue가 맞고, 하드코딩 hex를 하나도 두지 않아도 된다.
+ * 1순위는 --tp-hl-* — 확장이 현재 테마 파일의 tokenColors를 읽어 :root에 꽂아준 값이라
+ * 에디터에서 보던 문법 색과 같다. (VSCode는 tokenColors를 웹뷰에 주입하지 않는다.)
+ *
+ * 테마를 못 찾거나 해당 scope가 테마에 없으면 --vscode-charts-*로 떨어진다.
+ * 차트 색은 테마가 실제로 정의하는 값이라 라이트/다크 양쪽에서 hue가 맞고 하드코딩 hex가 없다.
  */
 
 .hljs {
@@ -12,64 +14,73 @@
 
 .hljs-comment,
 .hljs-quote {
-	color: var(--vscode-descriptionForeground);
+	color: var(--tp-hl-comment, var(--vscode-descriptionForeground));
 	font-style: italic;
 }
 
 .hljs-keyword,
 .hljs-selector-tag,
 .hljs-literal,
-.hljs-doctag,
+.hljs-doctag {
+	color: var(--tp-hl-keyword, var(--vscode-charts-purple));
+}
+
 .hljs-name {
-	color: var(--vscode-charts-purple);
+	color: var(--tp-hl-tag, var(--tp-hl-keyword, var(--vscode-charts-purple)));
 }
 
 .hljs-string,
 .hljs-regexp,
 .hljs-meta .hljs-string,
 .hljs-template-tag {
-	color: var(--vscode-charts-orange);
+	color: var(--tp-hl-string, var(--vscode-charts-orange));
 }
 
 .hljs-number,
 .hljs-symbol,
 .hljs-bullet {
-	color: var(--vscode-charts-green);
+	color: var(--tp-hl-number, var(--vscode-charts-green));
 }
 
 .hljs-title,
 .hljs-title.function_,
-.hljs-section,
 .hljs-selector-id {
-	color: var(--vscode-charts-yellow);
+	color: var(--tp-hl-function, var(--vscode-charts-yellow));
+}
+
+.hljs-section {
+	color: var(--tp-hl-section, var(--tp-hl-function, var(--vscode-charts-yellow)));
 }
 
 .hljs-type,
 .hljs-class .hljs-title,
 .hljs-built_in,
 .hljs-selector-class {
-	color: var(--vscode-charts-blue);
+	color: var(--tp-hl-type, var(--vscode-charts-blue));
 }
 
 .hljs-attr,
 .hljs-attribute,
-.hljs-variable,
-.hljs-template-variable,
 .hljs-property {
-	color: var(--vscode-charts-lines, var(--vscode-charts-blue));
+	color: var(--tp-hl-attr, var(--vscode-charts-lines, var(--vscode-charts-blue)));
+}
+
+.hljs-variable,
+.hljs-template-variable {
+	color: var(--tp-hl-variable, var(--vscode-charts-lines, var(--vscode-charts-blue)));
 }
 
 .hljs-meta,
 .hljs-params {
-	color: var(--vscode-descriptionForeground);
+	color: var(--tp-hl-meta, var(--vscode-descriptionForeground));
 }
 
 .hljs-deletion {
-	color: var(--vscode-charts-red);
+	color: var(--tp-hl-deleted, var(--vscode-charts-red));
 }
 
 .hljs-addition {
-	color: var(--vscode-charts-green);
+	color: var(--tp-hl-inserted, var(--vscode-charts-green));
 }
 
 .hljs-emphasis {
